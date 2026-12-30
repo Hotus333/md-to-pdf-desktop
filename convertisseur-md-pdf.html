@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Convertisseur Markdown → PDF</title>
+<style>
+  :root {
+    --bg: #1e1e1e;
+    --card: #2d2d2d;
+    --border: #3a3a3a;
+    --accent: #1f6aa5;
+    --text: #e0e0e0;
+    --text-dim: #a0a0a0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 30px 20px;
+  }
+  h1 { margin: 0 0 8px; font-size: 28px; }
+  .subtitle { color: var(--text-dim); margin-bottom: 24px; }
+  .drop-zone {
+    width: 100%;
+    max-width: 680px;
+    height: 120px;
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 16px;
+    margin-bottom: 16px;
+    transition: all 0.2s;
+    background: var(--card);
+  }
+  .drop-zone.dragover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: #252525;
+  }
+  .buttons {
+    width: 100%;
+    max-width: 680px;
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  button {
+    flex: 1;
+    padding: 12px;
+    font-size: 15px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    background: var(--accent);
+    color: white;
+    font-weight: 500;
+  }
+  button.secondary { background: #4a4a4a; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  #fileList {
+    width: 100%;
+    max-width: 680px;
+    color: var(--text-dim);
+    font-size: 14px;
+    margin-bottom: 16px;
+    min-height: 20px;
+  }
+  #log {
+    width: 100%;
+    max-width: 680px;
+    height: 180px;
+    background: #252525;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    margin-bottom: 16px;
+  }
+  #progress {
+    width: 100%;
+    max-width: 680px;
+    height: 8px;
+    background: #333;
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+  #progressBar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.2s;
+  }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+
+<h1>Convertisseur Markdown → PDF</h1>
+<div class="subtitle">Glissez-déposez vos fichiers .md (fonctionne hors-ligne)</div>
+
+<div class="drop-zone" id="dropZone">
+  Déposez vos fichiers .md ici<br>
+  <small>ou cliquez pour sélectionner</small>
+</div>
+<input type="file" id="fileInput" accept=".md,.markdown,text/markdown" multiple class="hidden">
+
+<div class="buttons">
+  <button id="btnSelect">Sélectionner des fichiers</button>
+  <button id="btnConvert" disabled>Convertir en PDF</button>
+</div>
+
+<div id="fileList">Aucun fichier sélectionné</div>
+<div id="progress" class="hidden"><div id="progressBar"></div></div>
+<div id="log">Prêt.</div>
+
+<!-- Librairies CDN (ou locales si vous voulez 100% offline) -->
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+<script>
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const btnSelect = document.getElementById('btnSelect');
+const btnConvert = document.getElementById('btnConvert');
+const fileListEl = document.getElementById('fileList');
+const logEl = document.getElementById('log');
+const progress = document.getElementById('progress');
+const progressBar = document.getElementById('progressBar');
+
+let selectedFiles = [];
+
+function log(msg) {
+  logEl.textContent += msg + '\n';
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function updateFileList() {
+  if (selectedFiles.length === 0) {
+    fileListEl.textContent = 'Aucun fichier sélectionné';
+    btnConvert.disabled = true;
+    return;
+  }
+  const names = selectedFiles.slice(0, 3).map(f => f.name).join(', ');
+  const extra = selectedFiles.length > 3 ? ` ... (+${selectedFiles.length - 3})` : '';
+  fileListEl.textContent = `${selectedFiles.length} fichier(s) : ${names}${extra}`;
+  btnConvert.disabled = false;
+}
+
+function addFiles(fileList) {
+  for (const file of fileList) {
+    if (file.name.toLowerCase().endsWith('.md') || file.name.toLowerCase().endsWith('.markdown')) {
+      if (!selectedFiles.some(f => f.name === file.name && f.size === file.size)) {
+        selectedFiles.push(file);
+      }
+    }
+  }
+  updateFileList();
+  log(`${fileList.length} fichier(s) ajouté(s).`);
+}
+
+// Drag & drop
+dropZone.addEventListener('click', () => fileInput.click());
+btnSelect.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => addFiles(fileInput.files));
+
+['dragenter', 'dragover'].forEach(ev => {
+  dropZone.addEventListener(ev, e => {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+  });
+});
+['dragleave', 'drop'].forEach(ev => {
+  dropZone.addEventListener(ev, e => {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+  });
+});
+dropZone.addEventListener('drop', e => {
+  addFiles(e.dataTransfer.files);
+});
+
+// Conversion
+btnConvert.addEventListener('click', async () => {
+  if (selectedFiles.length === 0) return;
+  btnConvert.disabled = true;
+  progress.classList.remove('hidden');
+  logEl.textContent = '';
+  log(`Début de la conversion de ${selectedFiles.length} fichier(s)...`);
+
+  for (let i = 0; i < selectedFiles.length; i++) {
+    const file = selectedFiles[i];
+    progressBar.style.width = `${(i / selectedFiles.length) * 100}%`;
+    log(`→ ${file.name}`);
+
+    try {
+      const text = await file.text();
+      const html = marked.parse(text);
+
+      // Conteneur temporaire pour le rendu
+      const container = document.createElement('div');
+      container.style.padding = '20px';
+      container.style.fontFamily = 'system-ui, sans-serif';
+      container.style.fontSize = '11pt';
+      container.style.lineHeight = '1.6';
+      container.style.color = '#222';
+      container.style.background = 'white';
+      container.innerHTML = `
+        <style>
+          h1,h2,h3 { color:#1a1a1a; margin-top:1.2em; }
+          h1 { border-bottom:2px solid #1f6aa5; padding-bottom:.3em; }
+          h2 { border-bottom:1px solid #ddd; }
+          pre, code { background:#f4f4f4; border-radius:4px; }
+          pre { padding:1em; overflow-x:auto; }
+          table { border-collapse:collapse; width:100%; }
+          th, td { border:1px solid #ddd; padding:8px; }
+          th { background:#f0f0f0; }
+          blockquote { border-left:4px solid #1f6aa5; margin:1em 0; padding:.5em 1em; background:#f9f9f9; }
+        </style>
+        ${html}
+      `;
+
+      const opt = {
+        margin: 15,
+        filename: file.name.replace(/\.md$/i, '.pdf'),
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2 },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      };
+
+      await html2pdf().set(opt).from(container).save();
+      log(`  ✓ ${opt.filename} téléchargé`);
+    } catch (err) {
+      log(`  ✗ Erreur sur ${file.name} : ${err.message}`);
+    }
+  }
+
+  progressBar.style.width = '100%';
+  log('Terminé.');
+  btnConvert.disabled = false;
+  setTimeout(() => progress.classList.add('hidden'), 1500);
+});
+</script>
+</body>
+</html>
